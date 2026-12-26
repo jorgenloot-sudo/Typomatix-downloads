@@ -24,6 +24,7 @@ jobs:
           curl -fs "$SOURCE_URL" -o "$RUNNER_TEMP/input.zip"
           [[ "$(shasum -a 256 "$RUNNER_TEMP/input.zip" | cut -d' ' -f1)" == "$CHECKSUM" ]]
           unzip -q "$RUNNER_TEMP/input.zip"
+          find . -name '*.sh' -exec perl -pi -e 's/\r$//' {} +
       - name: Test and package
         run: |
           log="$RUNNER_TEMP/build.log"
