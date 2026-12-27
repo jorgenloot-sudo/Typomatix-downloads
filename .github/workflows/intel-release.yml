@@ -1,0 +1,47 @@
+name: Package Typomatix for Intel Big Sur
+on:
+  workflow_dispatch:
+    inputs:
+      checksum:
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15-intel
+    env:
+      TYPOMATIX_MAC_ARCH: x86_64
+      TYPOMATIX_MAC_MINIMUM_SYSTEM_VERSION: '11.0'
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Verify release input
+        env:
+          SOURCE_URL: ${{ secrets.TYPOMATIX_INTEL_INPUT }}
+          CHECKSUM: ${{ inputs.checksum }}
+        run: |
+          curl -fs "$SOURCE_URL" -o "$RUNNER_TEMP/input.zip"
+          [[ "$(shasum -a 256 "$RUNNER_TEMP/input.zip" | cut -d' ' -f1)" == "$CHECKSUM" ]]
+          unzip -q "$RUNNER_TEMP/input.zip"
+          find . -name '*.sh' -exec perl -pi -e 's/\r$//' {} +
+      - name: Test and package
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          if ! bash packaging/macos/build_macos.sh >"$log" 2>&1; then
+            grep -E '^(ERROR|FAIL|Ran [0-9]|Timeout|[A-Za-z]+Error:|.* \.\.\. (FAIL|ERROR))' "$log" | tail -20 | cut -c1-150
+            exit 1
+          fi
+          grep -E '^Ran [0-9]' "$log" || true
+      - name: Attach installer to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=release/macos/default/Typomatix-0.2.0-macOS-x64-default.dmg
+          shasum -a 256 "$file"
+          id=500028844
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/$id --jq '.draft and .tag_name=="temporary-intel-020-344532f"')" = true
+          curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary @"$file" "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$(basename "$file")" -o /dev/null
